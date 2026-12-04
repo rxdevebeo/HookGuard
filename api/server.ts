@@ -10,6 +10,7 @@ import { check } from "../engine/check.js";
 import { attest, signer } from "./attest.js";
 import { submitToTopic } from "./hedera.js";
 import type { CheckRequest } from "../engine/types.js";
+import { BadRequest, safeError, validate } from "./validate.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const hcfg = JSON.parse(readFileSync(path.join(ROOT, "config/hedera-testnet.json"), "utf8"));
@@ -22,7 +23,8 @@ const PUBLIC_URL = process.env.PUBLIC_URL ?? `http://localhost:${PORT}`;
 const FACILITATOR = process.env.X402_FACILITATOR_URL ?? "https://x402.org/facilitator";
 
 const app = express();
-app.use(express.json({ limit: "64kb" }));
+app.set("trust proxy", 1);
+app.use(express.json({ limit: "16kb" }));
 
 const recent: any[] = [];
 
@@ -36,6 +38,7 @@ app.use(
     {
       "POST /v1/check/swap": {
         accepts: { scheme: "exact", network: NETWORK, payTo: hcfg.payTo, price: PRICE, maxTimeoutSeconds: 120 },
+        resource: `${PUBLIC_URL}/v1/check/swap`,
         description: "Simulate a Uniswap v4 swap on a fork and return a signed ALLOW/WARN/BLOCK verdict",
         mimeType: "application/json",
       },
@@ -44,24 +47,26 @@ app.use(
   ),
 );
 
-function validate(b: any): CheckRequest {
-  const addr = /^0x[0-9a-fA-F]{40}$/;
-  const k = b?.poolKey;
-  if (!k || ![k.currency0, k.currency1, k.hooks].every((a) => addr.test(a))) throw new Error("poolKey with currency0, currency1, hooks required");
-  if (!Number.isInteger(k.fee) || !Number.isInteger(k.tickSpacing)) throw new Error("poolKey.fee and tickSpacing must be integers");
-  if (typeof b.zeroForOne !== "boolean") throw new Error("zeroForOne must be boolean");
-  if (!/^\d+$/.test(String(b.amountIn)) || BigInt(b.amountIn) === 0n) throw new Error("amountIn must be a positive integer string (raw units)");
-  return {
-    chainId: Number(b.chainId ?? 11155111), poolKey: k, zeroForOne: b.zeroForOne, amountIn: String(b.amountIn),
-    hookData: b.hookData, agentAddress: b.agentAddress && addr.test(b.agentAddress) ? b.agentAddress : undefined,
-  };
-}
+const VERDICT_TTL_S = Number(process.env.HG_VERDICT_TTL_S ?? 600);
+const MAX_QUEUE = Number(process.env.HG_MAX_QUEUE ?? 4);
+let queued = 0;
 
-async function runCheck(req: CheckRequest) {
-  const result = await check(req);
-  const attestation = await attest(result, ENS_NAME);
+class Busy extends Error {}
+
+async function runCheck(req: CheckRequest, opts: { hcs?: boolean } = {}) {
+  if (queued >= MAX_QUEUE) throw new Busy("server is busy, retry in a few seconds");
+  queued++;
+  let result;
+  try {
+    result = await check(req);
+  } finally {
+    queued--;
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const signed = { ...result, issuedAt: now, validUntil: now + VERDICT_TTL_S };
+  const attestation = await attest(signed, ENS_NAME);
   let hcs: any = null;
-  if (TOPIC) {
+  if (TOPIC && opts.hcs !== false) {
     const msg = JSON.stringify({
       v: 1, chainId: req.chainId, hook: req.poolKey.hooks, poolId: result.sim.poolId, verdict: result.verdict,
       score: result.score, block: result.sim.block, hash: attestation.payloadHash,
@@ -70,10 +75,10 @@ async function runCheck(req: CheckRequest) {
       const r = await submitToTopic(TOPIC, msg);
       hcs = { ...r, hashscan: `https://hashscan.io/testnet/topic/${TOPIC}` };
     } catch (e: any) {
-      hcs = { topicId: TOPIC, error: String(e?.message ?? e).slice(0, 200) };
+      hcs = { topicId: TOPIC, error: safeError(e) };
     }
   }
-  const out = { ...result, attestation, hcs };
+  const out = { ...signed, attestation, hcs };
   recent.unshift({ at: new Date().toISOString(), hook: req.poolKey.hooks, chainId: req.chainId, verdict: result.verdict, score: result.score, hash: attestation.payloadHash, hcs });
   recent.length = Math.min(recent.length, 200);
   return out;
@@ -84,12 +89,13 @@ app.post("/v1/check/swap", async (req, res) => {
   try {
     parsed = validate(req.body);
   } catch (e: any) {
-    return res.status(400).json({ error: e.message });
+    return res.status(400).json({ error: e instanceof BadRequest ? e.message : "bad request" });
   }
   try {
     res.json(await runCheck(parsed));
   } catch (e: any) {
-    res.status(500).json({ error: String(e?.message ?? e).slice(0, 500) });
+    if (e instanceof Busy) return res.status(503).json({ error: e.message });
+    res.status(500).json({ error: safeError(e) });
   }
 });
 
@@ -112,13 +118,23 @@ app.get("/v1/fixtures", (_req, res) => res.json({ chainId: 11155111, tokens: { H
 app.post("/v1/demo/check", async (req, res) => {
   const f = fixturePools.find((p) => p.name === req.body?.name);
   if (!f) return res.status(400).json({ error: "unknown fixture pool" });
+  let amountIn = "1000000000000000000";
+  if (req.body?.amountIn !== undefined) {
+    try {
+      amountIn = validate({ ...req.body, poolKey: f.poolKey, zeroForOne: f.zeroForOne, chainId: 11155111 }).amountIn;
+    } catch (e: any) {
+      return res.status(400).json({ error: e instanceof BadRequest ? e.message : "bad request" });
+    }
+  }
   if (Date.now() - lastDemo < 10_000) return res.status(429).json({ error: "demo is rate limited, try again in a few seconds" });
   lastDemo = Date.now();
   try {
-    const out = await runCheck({ chainId: 11155111, poolKey: f.poolKey as any, zeroForOne: f.zeroForOne, amountIn: String(req.body?.amountIn ?? "1000000000000000000") });
+    // the free demo does not write to the HCS log, so anyone can spam it without costing the service HBAR
+    const out = await runCheck({ chainId: 11155111, poolKey: f.poolKey as any, zeroForOne: f.zeroForOne, amountIn }, { hcs: false });
     res.json({ ...out, demo: "unpaid demo path; agents use POST /v1/check/swap with x402" });
   } catch (e: any) {
-    res.status(500).json({ error: String(e?.message ?? e).slice(0, 500) });
+    if (e instanceof Busy) return res.status(503).json({ error: e.message });
+    res.status(500).json({ error: safeError(e) });
   }
 });
 
