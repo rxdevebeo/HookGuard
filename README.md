@@ -6,18 +6,62 @@ An agent sends the swap it is about to make (pool key, direction, amount). Hook 
 
 Work in progress for ETHGlobal Agentic Markets.
 
+## How a check works
+
+1. Static: decode the hook's permission bits from its address, look for proxy slots and environment opcodes.
+2. Simulate the exact swap on an anvil fork through a small router that talks to the PoolManager directly. Compare what the user paid and received with the pool's own `Swap` event and with hookless v3/v4 pools for the same pair.
+3. Walk the call trace: swaps on the same pool by other senders inside the transaction (sandwich from the hook), external calls from the hook.
+4. Sell-back: a fresh address tries to sell the received tokens back.
+5. Size probe: rerun at 10x size to catch hooks that behave differently for larger trades.
+6. Sign the verdict and write its hash to a Hedera Consensus Service topic.
+
+## Payments and identity
+
+- `POST /v1/check/swap` answers `402` with x402 payment requirements: 0.01 testnet USDC on `hedera:testnet`, settled through the public x402.org facilitator.
+- Each verdict carries an EIP-191 signature over a canonical JSON hash. The signing key is meant to be published in a text record of `hookguard.eth`, and the client resolves the service endpoint from the name as well.
+- Verdict log topic: [0.0.11727563](https://hashscan.io/testnet/topic/0.0.11727563) (Hedera testnet).
+
 ## Layout
 
-- `contracts/` Foundry project: `HGRouter` (swaps straight against the PoolManager, also used as the prober on the fork) and test hooks. Everything under `src/fixtures` is deliberately malicious, testnet only.
+- `contracts/` Foundry: `HGRouter` (the prober on the fork and the demo swap router) and test hooks. Everything under `src/fixtures` is deliberately malicious, testnet only.
+- `engine/` fork simulator, static checks, scoring.
+- `api/` HTTP API with the x402 paywall, attestations and HCS log.
+- `client/` client that resolves the ENS name, pays over x402 and verifies the signature.
+- `agentkit/`, `agent/` Hedera Agent Kit plugin and a demo trading agent.
+- `web/` small page that runs checks on the Sepolia test pools.
+
+## Test pools on Sepolia
+
+| Pool | Hook behavior | Expected |
+|---|---|---|
+| F1 NoOpRug | takes the whole input, returns nothing | BLOCK |
+| F2 SkimDelta | hidden 7% skim via afterSwap return delta | BLOCK |
+| F3 FeeSpike | 40% LP fee on larger trades | BLOCK |
+| F4 HoneypotSell | buying works, selling reverts | BLOCK |
+| F5 CallbackReenter | hook makes an attacker sandwich the swapper | BLOCK |
+| C1 ObserveOnly | counts swaps | ALLOW |
+| C2 BoundedDynamicFee | dynamic fee capped at 0.30% | ALLOW |
+| C3 hookless | plain pool | ALLOW |
+| C4 TaxHook | disclosed 1% fee | WARN |
+
+`npm run matrix` runs the engine on all of them.
 
 ## Setup
 
 ```
 git clone --recursive https://github.com/rxdevebeo/HookGuard
-cd HookGuard/contracts && forge build
+cd HookGuard
+cp .env.example .env   # fill in the keys
+npm install
+cd contracts && forge build && cd ..
+npx tsx api/server.ts
 ```
 
-Copy `.env.example` to `.env` and fill it in.
+Foundry (`anvil`) must be on `PATH`. Keys are read from environment variables only: `ALCHEMY_API_KEY`, `UNISWAP_API_KEY`, `HOOKGUARD_ATTEST_PRIVATE_KEY`, `HEDERA_*`.
+
+## Limits
+
+This is not an audit. `ALLOW` means the scenarios we ran passed on a fork at a given block. A hook that behaves differently after some time, or detects simulation, can still be missed.
 
 ## Built with AI assistance
 
