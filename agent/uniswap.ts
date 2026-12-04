@@ -39,7 +39,7 @@ export function v4Hops(route: any[][]): Hop[] {
       hops.push({
         poolKey: { currency0: c0, currency1: c1, fee: Number(h.fee), tickSpacing: Number(h.tickSpacing), hooks: h.hooks },
         zeroForOne: a === c0,
-        amountIn: h.amountIn,
+        amountIn: h.amountIn ?? h.amount,
         amountOut: h.amountOut,
         poolId: h.address,
       });
