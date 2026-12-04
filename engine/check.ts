@@ -24,24 +24,29 @@ async function snapshot<T>(fork: Fork, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-async function referenceOut(fork: Fork, key: PoolKey, zeroForOne: boolean, amountIn: bigint) {
+async function referenceOut(fork: Fork, key: PoolKey, zeroForOne: boolean, amountIn: bigint, over: () => boolean) {
   const { poolManager: pm, weth, v3Quoter } = CHAINS[fork.chainId];
   let best: { out: bigint; fee: number; source: string } | null = null;
   const tIn = zeroForOne ? key.currency0 : key.currency1;
   const tOut = zeroForOne ? key.currency1 : key.currency0;
   const w = (a: Address) => (a === zeroAddress ? weth : a);
-  for (const fee of [100, 500, 3000, 10000]) {
+  // read-only calls, so the cold-fork storage fetches can overlap
+  const quotes = await Promise.all([100, 500, 3000, 10000].map(async (fee) => {
     try {
       const { result } = await fork.client.simulateContract({
         address: v3Quoter, abi: quoterV2, functionName: "quoteExactInputSingle",
         args: [{ tokenIn: w(tIn), tokenOut: w(tOut), amountIn, fee, sqrtPriceLimitX96: 0n }],
       });
-      const out = result[0];
-      if (out > 0n && (!best || out > best.out)) best = { out, fee, source: "uniswap-v3" };
+      return { out: result[0], fee };
     } catch {
+      return null;
     }
+  }));
+  for (const q of quotes) {
+    if (q && q.out > 0n && (!best || q.out > best.out)) best = { out: q.out, fee: q.fee, source: "uniswap-v3" };
   }
   for (const [fee, tickSpacing] of REF_TIERS) {
+    if (over() && best) break;
     const ref: PoolKey = { ...key, fee, tickSpacing, hooks: zeroAddress };
     if (ref.fee === key.fee && ref.tickSpacing === key.tickSpacing && BigInt(key.hooks) === 0n) continue;
     const s0 = await readSlot0(fork.client, pm, poolId(ref));
@@ -60,13 +65,20 @@ function runSummary(r: SwapRun) {
   };
 }
 
+const BUDGET_MS = Number(process.env.HG_CHECK_BUDGET_MS ?? 120_000);
+
 export async function check(req: CheckRequest) {
   const fork = await getFork(req.chainId);
-  return fork.exclusive(() => checkOn(fork, req));
+  return fork.exclusive(() => checkOn(fork, req).catch((e) => {
+    fork.lastReset = 0; // state may be half reverted, start the next check from a fresh fork
+    throw e;
+  }));
 }
 
 export async function checkOn(fork: Fork, req: CheckRequest) {
   const t0 = Date.now();
+  const over = () => Date.now() - t0 > BUDGET_MS;
+  const skipped: string[] = [];
   await fork.refresh();
   await ensureRouter(fork);
   const c = fork.client;
@@ -91,7 +103,7 @@ export async function checkOn(fork: Fork, req: CheckRequest) {
     }
   }
 
-  const ref = await referenceOut(fork, key, req.zeroForOne, amountIn);
+  const ref = await referenceOut(fork, key, req.zeroForOne, amountIn, over);
 
   const snapId = await c.snapshot();
   let main: SwapRun;
@@ -106,7 +118,9 @@ export async function checkOn(fork: Fork, req: CheckRequest) {
     }
     main = await runSwap(fork, key, req.zeroForOne, amountIn, agent, { hookData: req.hookData });
 
-    if (main.ok && main.received > 0n) {
+    if (main.ok && main.received > 0n && over()) {
+      skipped.push("sell-back");
+    } else if (main.ok && main.received > 0n) {
       await c.increaseTime({ seconds: 60 });
       await c.mine({ blocks: 1 });
       const fresh = await freshAccount(c);
@@ -126,7 +140,9 @@ export async function checkOn(fork: Fork, req: CheckRequest) {
   }
 
   let big: SwapRun | null = null;
-  if (main.ok) {
+  if (main.ok && over()) {
+    skipped.push("size probe");
+  } else if (main.ok) {
     big = await snapshot(fork, async () =>
       runSwap(fork, key, req.zeroForOne, amountIn * T.sizeMultiplier, await freshAccount(c), { trace: false, hookData: req.hookData }));
   }
@@ -205,6 +221,10 @@ export async function checkOn(fork: Fork, req: CheckRequest) {
         }
       }
     }
+  }
+
+  if (skipped.length) {
+    findings.push({ id: "HG-T0", severity: "MED", title: `Time budget exceeded, skipped: ${skipped.join(", ")}`, evidence: { budgetMs: BUDGET_MS, elapsedMs: Date.now() - t0 } });
   }
 
   const { verdict, score: sc } = score(findings);
