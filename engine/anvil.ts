@@ -6,15 +6,19 @@ import path from "node:path";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-export const CHAINS: Record<number, { name: string; poolManager: Address; rpc: () => string }> = {
+export const CHAINS: Record<number, { name: string; poolManager: Address; weth: Address; v3Quoter: Address; rpc: () => string }> = {
   11155111: {
     name: "sepolia",
     poolManager: "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543",
+    weth: "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14",
+    v3Quoter: "0xEd1f6473345F45b75F8179591dd5bA1888cf2FB3",
     rpc: () => process.env.SEPOLIA_RPC_URL ?? `https://eth-sepolia.g.alchemy.com/v2/${process.env.ALCHEMY_API_KEY}`,
   },
   1: {
     name: "mainnet",
     poolManager: "0x000000000004444c5dc75cB358380D2e3dE08A90",
+    weth: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+    v3Quoter: "0x61fFE014bA17989E743c5F6cB21bF9697530B21e",
     rpc: () => process.env.MAINNET_RPC_URL ?? `https://eth-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_API_KEY}`,
   },
 };

@@ -68,11 +68,11 @@ export function decodeRevert(data?: Hex): string {
 
 // viem's waitForTransactionReceipt watches block numbers, which go backwards after evm_revert
 export async function receipt(c: Client, hash: Hex) {
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 1200; i++) {
     try {
       return await c.getTransactionReceipt({ hash });
     } catch {
-      await new Promise((r) => setTimeout(r, 25));
+      await new Promise((r) => setTimeout(r, 50));
     }
   }
   throw new Error(`no receipt for ${hash}`);
@@ -218,10 +218,12 @@ export async function runSwap(
     }
   }
 
-  const inFrac = run.paid > 0n && run.paid > run.clIn ? Number(run.paid - run.clIn) / Number(run.paid) : 0;
-  const outFrac = run.clOut > 0n
+  let inFrac = run.paid > 0n && run.paid > run.clIn ? Number(run.paid - run.clIn) / Number(run.paid) : 0;
+  let outFrac = run.clOut > 0n
     ? Math.max(0, Number(run.clOut - run.received) / Number(run.clOut))
     : run.paid > 0n && run.received === 0n ? 1 : 0;
+  // custom-curve hooks take the input and pay the output themselves; pool accounting says nothing about the user then
+  if (run.received > 0n && run.clIn * 10n < run.paid * 9n && run.clOut === 0n) { inFrac = 0; outFrac = 0; }
   run.hookTakeBps = Math.round((1 - (1 - inFrac) * (1 - outFrac)) * 10_000);
 
   if (opts.trace !== false && BigInt(key.hooks) !== 0n) {

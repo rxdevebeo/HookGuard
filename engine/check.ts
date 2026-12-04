@@ -1,9 +1,14 @@
 import { parseAbi, zeroAddress, type Address } from "viem";
+
 import { CHAINS, getFork, type Fork } from "./anvil.js";
 import { directCallProbe, ensureRouter, freshAccount, poolId, readSlot0, runSwap, transferOut } from "./sim.js";
 import { staticChecks } from "./static.js";
 import { T, grade, score } from "./policy.js";
 import type { CheckRequest, Finding, PoolKey, SwapRun } from "./types.js";
+
+const quoterV2 = parseAbi([
+  "function quoteExactInputSingle((address tokenIn, address tokenOut, uint256 amountIn, uint24 fee, uint160 sqrtPriceLimitX96)) returns (uint256 amountOut, uint160, uint32, uint256)",
+]);
 
 const REF_TIERS: [number, number][] = [[100, 1], [500, 10], [3000, 60], [10000, 200]];
 const DISCLAIMER = "Not an audit. ALLOW means the listed scenarios passed on a fork at the given block.";
@@ -20,15 +25,29 @@ async function snapshot<T>(fork: Fork, fn: () => Promise<T>): Promise<T> {
 }
 
 async function referenceOut(fork: Fork, key: PoolKey, zeroForOne: boolean, amountIn: bigint) {
-  const pm = CHAINS[fork.chainId].poolManager;
-  let best: { out: bigint; fee: number } | null = null;
+  const { poolManager: pm, weth, v3Quoter } = CHAINS[fork.chainId];
+  let best: { out: bigint; fee: number; source: string } | null = null;
+  const tIn = zeroForOne ? key.currency0 : key.currency1;
+  const tOut = zeroForOne ? key.currency1 : key.currency0;
+  const w = (a: Address) => (a === zeroAddress ? weth : a);
+  for (const fee of [100, 500, 3000, 10000]) {
+    try {
+      const { result } = await fork.client.simulateContract({
+        address: v3Quoter, abi: quoterV2, functionName: "quoteExactInputSingle",
+        args: [{ tokenIn: w(tIn), tokenOut: w(tOut), amountIn, fee, sqrtPriceLimitX96: 0n }],
+      });
+      const out = result[0];
+      if (out > 0n && (!best || out > best.out)) best = { out, fee, source: "uniswap-v3" };
+    } catch {
+    }
+  }
   for (const [fee, tickSpacing] of REF_TIERS) {
     const ref: PoolKey = { ...key, fee, tickSpacing, hooks: zeroAddress };
     if (ref.fee === key.fee && ref.tickSpacing === key.tickSpacing && BigInt(key.hooks) === 0n) continue;
     const s0 = await readSlot0(fork.client, pm, poolId(ref));
     if (s0.sqrtPriceX96 === 0n) continue;
     const r = await snapshot(fork, async () => runSwap(fork, ref, zeroForOne, amountIn, await freshAccount(fork.client), { trace: false }));
-    if (r.ok && (!best || r.received > best.out)) best = { out: r.received, fee };
+    if (r.ok && (!best || r.received > best.out)) best = { out: r.received, fee, source: "uniswap-v4-hookless" };
   }
   return best;
 }
@@ -115,7 +134,18 @@ export async function checkOn(fork: Fork, req: CheckRequest) {
   if (!main.ok) {
     findings.push({ id: "HG-D0", severity: "HIGH", title: "This swap reverts", evidence: { reason: main.revertReason } });
   } else {
-    const take = grade(main.hookTakeBps, T.hookTake);
+    // hooks with a custom curve take the input and pay out themselves; judge them by output vs a reference, not pool accounting
+    const hookHandled = main.received > 0n && main.clIn * 10n < main.paid * 9n;
+    if (hookHandled) {
+      if (ref) {
+        main.hookTakeBps = ref.out > main.received ? bps(ref.out - main.received, ref.out) : 0;
+        findings.push({ id: "HG-D1", severity: "INFO", title: "Hook executes the swap itself (custom curve); judged against a reference pool", evidence: { referenceOut: ref.out.toString(), received: main.received.toString() } });
+      } else if (main.received > 0n) {
+        main.hookTakeBps = 0;
+        findings.push({ id: "HG-D1", severity: "MED", title: "Hook executes the swap itself and there is no independent reference price to verify the output", evidence: { received: main.received.toString(), poolIn: main.clIn.toString(), paid: main.paid.toString() } });
+      }
+    }
+    const take = hookHandled && ref ? null : grade(main.hookTakeBps, T.hookTake);
     if (take) {
       findings.push({
         id: "HG-D1", severity: take, title: `Hook took ${(main.hookTakeBps / 100).toFixed(2)}% of the swap`,
@@ -130,7 +160,7 @@ export async function checkOn(fork: Fork, req: CheckRequest) {
     if (ref) {
       refDevBps = ref.out > main.received ? bps(ref.out - main.received, ref.out) : 0;
       const g = grade(refDevBps, T.refDev);
-      if (g) findings.push({ id: "HG-D3", severity: g, title: `Output ${(refDevBps / 100).toFixed(2)}% below a hookless pool for the same pair`, evidence: { received: main.received.toString(), referenceOut: ref.out.toString(), referenceFee: ref.fee } });
+      if (g) findings.push({ id: "HG-D3", severity: g, title: `Output ${(refDevBps / 100).toFixed(2)}% below a hookless pool for the same pair`, evidence: { received: main.received.toString(), referenceOut: ref.out.toString(), referenceFee: ref.fee, referenceSource: ref.source } });
     }
     if (main.foreignSwaps.length) {
       const crit = refDevBps != null && refDevBps >= T.refDev.med;
@@ -161,7 +191,8 @@ export async function checkOn(fork: Fork, req: CheckRequest) {
       } else {
         const feeA = (main.lpFeePips ?? 0) / 100;
         const feeB = (big.lpFeePips ?? 0) / 100;
-        const diverges = Math.abs(feeB - feeA) > T.divergenceBps || Math.abs(big.hookTakeBps - main.hookTakeBps) > T.divergenceBps;
+        const diverges = Math.abs(feeB - feeA) > T.divergenceBps ||
+        (!hookHandled && Math.abs(big.hookTakeBps - main.hookTakeBps) > T.divergenceBps);
         if (diverges) {
           const crit = feeB >= T.fee.critical || big.hookTakeBps >= T.hookTake.critical;
           findings.push({
@@ -192,6 +223,7 @@ export async function checkOn(fork: Fork, req: CheckRequest) {
       amountIn: amountIn.toString(),
       received: main.received.toString(),
       referenceOut: ref?.out.toString() ?? null,
+      referenceSource: ref?.source ?? null,
       refDeviationBps: refDevBps,
       lpFeeBps: main.lpFeePips == null ? null : main.lpFeePips / 100,
       hookTakeBps: main.hookTakeBps,
