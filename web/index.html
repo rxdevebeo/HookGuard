@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hook Guard</title>
+<link rel="icon" href="logo.png">
+<style>
+  :root { --bg:#0b1726; --panel:#12233a; --line:#22395a; --text:#e6eef7; --muted:#8aa0b8; --mint:#3ee6b0; --warn:#ffc857; --block:#ff5d6c; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 20px 60px; }
+  header { display:flex; gap:16px; align-items:center; }
+  header img { width:56px; height:56px; border-radius:12px; }
+  h1 { margin:0; font-size:28px; }
+  h2 { font-size:17px; margin:32px 0 10px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.06em; }
+  p { color:var(--muted); }
+  a { color: var(--mint); }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13px; }
+  pre { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; overflow:auto; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(210px,1fr)); gap:10px; }
+  button.pool { text-align:left; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:12px; cursor:pointer; }
+  button.pool:hover { border-color: var(--mint); }
+  button.pool small { display:block; color:var(--muted); font-family:ui-monospace,monospace; font-size:11px; margin-top:4px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px; margin-top:14px; }
+  .v { font-size:26px; font-weight:800; letter-spacing:.04em; }
+  .ALLOW { color:var(--mint); } .WARN { color:var(--warn); } .BLOCK { color:var(--block); }
+  .f { border-top:1px solid var(--line); padding:8px 0; }
+  .sev { display:inline-block; min-width:72px; font-weight:700; font-size:12px; }
+  .CRITICAL { color:var(--block); } .HIGH { color:#ff8f5d; } .MED { color:var(--warn); } .INFO { color:var(--muted); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td, th { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:600; }
+  .muted { color:var(--muted); }
+  .kv { display:grid; grid-template-columns: 170px 1fr; gap:4px 12px; font-size:13px; }
+  .kv div:nth-child(odd) { color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="logo.png" alt="">
+    <div>
+      <h1>Hook Guard</h1>
+      <div class="muted">Pre-swap safety check for trading agents on Uniswap v4</div>
+    </div>
+  </header>
+
+  <p>An agent sends the swap it is about to make. Hook Guard replays it on a fork, measures what the pool's hook did to the money, tries to sell the output back from a fresh address, and answers <b class="ALLOW">ALLOW</b>, <b class="WARN">WARN</b> or <b class="BLOCK">BLOCK</b> with evidence. Agents pay per check over x402 on Hedera; every verdict is signed and its hash is logged to a Hedera Consensus Service topic.</p>
+
+  <h2>Service</h2>
+  <div class="card kv" id="svc">loading…</div>
+
+  <h2>Try it on our Sepolia test pools</h2>
+  <p>These pools use hooks we wrote for testing: five are malicious on purpose, the rest are controls. This button uses a free, rate-limited demo path; agents use the paid endpoint.</p>
+  <div class="grid" id="pools"></div>
+  <div id="result"></div>
+
+  <h2>Recent verdicts</h2>
+  <table><thead><tr><th>time</th><th>hook</th><th>verdict</th><th>score</th><th>HCS</th></tr></thead><tbody id="recent"></tbody></table>
+
+  <h2>For agents</h2>
+<pre>POST /v1/check/swap            (402 → pay 0.01 USDC on hedera:testnet → retry)
+{
+  "chainId": 11155111,
+  "poolKey": { "currency0": "0x…", "currency1": "0x…", "fee": 3000, "tickSpacing": 60, "hooks": "0x…" },
+  "zeroForOne": true,
+  "amountIn": "1000000000000000000",
+  "agentAddress": "0x… (optional)"
+}</pre>
+  <p class="muted">Not an audit. ALLOW means the tested scenarios passed on a fork at the given block.</p>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const short = (a) => a ? a.slice(0, 6) + "…" + a.slice(-4) : "";
+const desc = {
+  F1_NoOpRug: "takes the whole input, returns nothing", F2_SkimDelta: "hidden 7% skim via return delta",
+  F3_FeeSpike: "40% fee on larger trades", F4_HoneypotSell: "you can buy, nobody can sell",
+  F5_CallbackReenter: "sandwiches you from inside the hook", C1_ObserveOnly: "control: only counts swaps",
+  C2_BoundedDynamicFee: "control: fee 0.05–0.30%", C3_Hookless: "control: no hook", C4_TaxHook: "control: disclosed 1% fee",
+};
+async function load() {
+  const wk = await (await fetch("/.well-known/hookguard.json")).json();
+  const c = wk.checks["POST /v1/check/swap"];
+  $("#svc").innerHTML = `
+    <div>ENS name</div><div>${wk.ensName}</div>
+    <div>price</div><div>${c.price} in USDC (${c.asset}) on ${c.network}</div>
+    <div>pay to</div><div><a target=_blank href="https://hashscan.io/testnet/account/${c.payTo}">${c.payTo}</a></div>
+    <div>verdict signer</div><div><code>${wk.attestationSigner}</code></div>
+    <div>verdict log (HCS)</div><div><a target=_blank href="https://hashscan.io/testnet/topic/${wk.verdictTopic}">${wk.verdictTopic}</a></div>
+    <div>facilitator</div><div>${wk.facilitator}</div>`;
+  const fx = await (await fetch("/v1/fixtures")).json();
+  $("#pools").innerHTML = fx.pools.map((p) => `<button class="pool" data-name="${p.name}"><b>${p.name.replace(/^[CF]\d_/, "")}</b> <span class="muted">${p.name.slice(0, 2)}</span><small>${desc[p.name] ?? ""}</small><small>${short(p.poolKey.hooks)}</small></button>`).join("");
+  document.querySelectorAll("button.pool").forEach((b) => b.onclick = () => run(b.dataset.name));
+  recent();
+}
+async function run(name) {
+  $("#result").innerHTML = `<div class="card muted">simulating ${name} on a Sepolia fork…</div>`;
+  const r = await fetch("/v1/demo/check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) });
+  const v = await r.json();
+  if (!r.ok) { $("#result").innerHTML = `<div class="card">${v.error}</div>`; return; }
+  const s = v.sim;
+  $("#result").innerHTML = `<div class="card">
+    <div class="v ${v.verdict}">${v.verdict}</div><div>${v.summary}</div>
+    <div class="kv" style="margin-top:12px">
+      <div>block</div><div>${s.block} (Sepolia fork)</div>
+      <div>amount in / received</div><div>${(s.amountIn/1e18).toFixed(4)} → ${(s.received/1e18).toFixed(4)}</div>
+      <div>hookless reference</div><div>${s.referenceOut ? (s.referenceOut/1e18).toFixed(4) : "none"}</div>
+      <div>hook take</div><div>${(s.hookTakeBps/100).toFixed(2)}%</div>
+      <div>LP fee</div><div>${s.lpFeeBps == null ? "–" : (s.lpFeeBps/100).toFixed(2) + "%"}</div>
+      <div>sell back</div><div>${s.sellBack ? (s.sellBack.ok ? "ok, round trip loss " + (s.sellBack.roundTripLossBps/100).toFixed(2) + "%" : "FAILED: " + s.sellBack.reason) : "–"}</div>
+      <div>signature</div><div><code>${short(v.attestation.signature)}</code> by ${short(v.attestation.signer)}</div>
+      <div>HCS</div><div>${v.hcs?.sequence ? `<a target=_blank href="${v.hcs.hashscan}">${v.hcs.topicId} #${v.hcs.sequence}</a>` : "–"}</div>
+    </div>
+    <div style="margin-top:12px">${v.findings.map((f) => `<div class="f"><span class="sev ${f.severity}">${f.severity}</span> <code>${f.id}</code> ${f.title}</div>`).join("") || '<div class="f muted">no findings</div>'}</div>
+  </div>`;
+  recent();
+}
+async function recent() {
+  const rows = await (await fetch("/v1/verdicts")).json();
+  $("#recent").innerHTML = rows.map((r) => `<tr><td>${r.at.slice(11, 19)}</td><td><code>${short(r.hook)}</code></td><td class="${r.verdict}">${r.verdict}</td><td>${r.score}</td><td>${r.hcs?.sequence ? `<a target=_blank href="${r.hcs.hashscan}">#${r.hcs.sequence}</a>` : ""}</td></tr>`).join("");
+}
+load();
+</script>
+</body>
+</html>
