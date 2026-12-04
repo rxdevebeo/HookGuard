@@ -8,9 +8,10 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {SafeTransferLib} from "solmate/src/utils/SafeTransferLib.sol";
+import {ERC20} from "solmate/src/tokens/ERC20.sol";
 
 interface IERC20Min {
-    function transferFrom(address, address, uint256) external returns (bool);
     function balanceOf(address) external view returns (uint256);
 }
 
@@ -115,7 +116,8 @@ contract HGRouter is IUnlockCallback {
                 poolManager.settle{value: owed}();
             } else {
                 poolManager.sync(c);
-                IERC20Min(Currency.unwrap(c)).transferFrom(payer, address(poolManager), owed);
+                // safeTransferFrom: tokens like USDT return nothing
+                SafeTransferLib.safeTransferFrom(ERC20(Currency.unwrap(c)), payer, address(poolManager), owed);
                 poolManager.settle();
             }
         } else if (amount > 0) {
