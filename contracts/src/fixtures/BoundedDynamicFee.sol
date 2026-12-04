@@ -8,9 +8,7 @@ import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {BeforeSwapDelta, toBeforeSwapDelta} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
 import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
 
-/// @title C2 BoundedDynamicFee — benign control (testnet only)
-/// @notice Flags BEFORE_SWAP (0x0080), dynamic-fee pool. Fee moves between
-/// 0.05% and 0.30% by block number (a stand-in for volatility), hard-capped.
+// C2 BoundedDynamicFee — benign control (testnet only)
 contract BoundedDynamicFee is HGBaseHook {
     uint24 public constant MIN_FEE = 500;
     uint24 public constant MAX_FEE = 3000;

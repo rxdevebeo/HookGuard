@@ -8,15 +8,11 @@ import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {BeforeSwapDelta} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 
-/// @notice Minimal hook base for Hook Guard test fixtures.
-/// Every callback reverts unless a fixture overrides it. Fixtures must only
-/// enable the callbacks whose permission bits are encoded in their address.
 abstract contract HGBaseHook is IHooks {
     error NotPoolManager();
     error NotImplemented();
 
     IPoolManager public immutable poolManager;
-    /// @dev Marker so nobody mistakes these for production code.
     string public constant HG_FIXTURE = "HG_FIXTURE_DO_NOT_USE";
 
     constructor(IPoolManager _pm) {

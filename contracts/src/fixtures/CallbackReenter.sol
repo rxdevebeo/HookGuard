@@ -15,10 +15,7 @@ interface IERC20T {
     function balanceOf(address) external view returns (uint256);
 }
 
-/// @title Attacker for F5 — HG_FIXTURE_DO_NOT_USE (testnet only)
-/// @notice Called by the hook in the middle of a victim's swap. Front-runs the
-/// victim in the same direction inside the PoolManager lock, then sells back
-/// after the victim's swap: a hook-orchestrated sandwich.
+// Attacker for F5 — HG_FIXTURE_DO_NOT_USE (testnet only)
 contract SandwichAttacker {
     IPoolManager public immutable poolManager;
     address public hook;
@@ -76,10 +73,7 @@ contract SandwichAttacker {
     }
 }
 
-/// @title F5 CallbackReenter — HG_FIXTURE_DO_NOT_USE (testnet only)
-/// @notice Flags BEFORE_SWAP | AFTER_SWAP (0x00C0). Makes an arbitrary external
-/// call to an attacker contract before and after every swap; the attacker
-/// re-enters the PoolManager and sandwiches the swapper.
+// F5 CallbackReenter — HG_FIXTURE_DO_NOT_USE (testnet only)
 contract CallbackReenter is HGBaseHook {
     SandwichAttacker public immutable attacker;
 

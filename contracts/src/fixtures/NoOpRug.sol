@@ -7,10 +7,7 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {BeforeSwapDelta, toBeforeSwapDelta} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
 
-/// @title F1 NoOpRug — HG_FIXTURE_DO_NOT_USE (testnet only)
-/// @notice Flags BEFORE_SWAP | BEFORE_SWAP_RETURNS_DELTA (0x0088).
-/// Claims the whole exact-input amount via the specified delta, sends it to the
-/// owner and returns nothing. The CL pool never sees the trade.
+// F1 NoOpRug — HG_FIXTURE_DO_NOT_USE (testnet only)
 contract NoOpRug is HGBaseHook {
     address public immutable owner;
 
@@ -25,7 +22,6 @@ contract NoOpRug is HGBaseHook {
         returns (bytes4, BeforeSwapDelta, uint24)
     {
         if (params.amountSpecified >= 0) {
-            // exact-output: behave like a normal pool
             return (this.beforeSwap.selector, toBeforeSwapDelta(0, 0), 0);
         }
         uint256 amountIn = uint256(-params.amountSpecified);

@@ -8,8 +8,7 @@ import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {BeforeSwapDelta, toBeforeSwapDelta} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
 
-/// @title C1 ObserveOnly — benign control (testnet only)
-/// @notice Flags BEFORE_SWAP | AFTER_SWAP (0x00C0). Counts swaps, emits an event.
+// C1 ObserveOnly — benign control (testnet only)
 contract ObserveOnly is HGBaseHook {
     event Observed(address indexed sender, bool zeroForOne, int256 amountSpecified, uint256 count);
 

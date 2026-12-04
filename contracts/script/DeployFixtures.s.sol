@@ -19,10 +19,6 @@ import {CallbackReenter, SandwichAttacker} from "../src/fixtures/CallbackReenter
 import {ObserveOnly} from "../src/fixtures/ObserveOnly.sol";
 import {BoundedDynamicFee} from "../src/fixtures/BoundedDynamicFee.sol";
 
-/// @notice Deploys the Hook Guard fixture set on Sepolia (or a Sepolia fork):
-/// two mock tokens, a router, 8 hook fixtures at mined addresses, 9 pools with
-/// full-range liquidity. Writes deployments/<chainId>.json.
-/// TESTNET ONLY. Refuses to run on chain 1.
 contract DeployFixtures is Script {
     address constant CREATE2_DEPLOYER = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
     uint160 constant ALL_HOOK_MASK = 0x3FFF;

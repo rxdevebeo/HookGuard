@@ -8,9 +8,7 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {BeforeSwapDelta, toBeforeSwapDelta} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
 
-/// @title F4 HoneypotSell — HG_FIXTURE_DO_NOT_USE (testnet only)
-/// @notice Flags BEFORE_SWAP (0x0080). Buying `trapToken` works; selling it
-/// reverts for everyone except the owner. A buy-only simulation says "fine".
+// F4 HoneypotSell — HG_FIXTURE_DO_NOT_USE (testnet only)
 contract HoneypotSell is HGBaseHook {
     error TRANSFER_RESTRICTED();
 

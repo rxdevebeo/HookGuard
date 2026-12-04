@@ -14,12 +14,6 @@ interface IERC20Min {
     function balanceOf(address) external view returns (uint256);
 }
 
-/// @title HGRouter
-/// @notice Tiny router that talks to the v4 PoolManager directly (no Permit2, no
-/// Universal Router). Hook Guard uses it as the "Prober" on a fork to replay an
-/// agent's swap, and the deploy scripts use it to seed fixture liquidity and to
-/// execute demo swaps on Sepolia. Tokens are pulled from msg.sender via
-/// transferFrom, exactly like a normal router, so tx.origin is the caller.
 contract HGRouter is IUnlockCallback {
     error NotPoolManager();
     error TooLittleReceived(uint256 received, uint256 minOut);
@@ -46,7 +40,6 @@ contract HGRouter is IUnlockCallback {
         poolManager = _pm;
     }
 
-    /// @notice Exact-input swap. Returns the amounts that actually left / reached the caller.
     function swapExactIn(
         PoolKey calldata key,
         bool zeroForOne,
@@ -70,7 +63,6 @@ contract HGRouter is IUnlockCallback {
         d.hookData = hookData;
         poolManager.unlock(abi.encode(d));
 
-        // refund unused native input
         if (cin.isAddressZero() && address(this).balance > 0) {
             payable(msg.sender).transfer(address(this).balance);
         }

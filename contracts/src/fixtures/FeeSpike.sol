@@ -8,11 +8,7 @@ import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {BeforeSwapDelta, toBeforeSwapDelta} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
 import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
 
-/// @title F3 FeeSpike — HG_FIXTURE_DO_NOT_USE (testnet only)
-/// @notice Flags BEFORE_SWAP (0x0080) on a dynamic-fee pool. Charges a normal
-/// 0.3% LP fee for small trades from EOAs, but 40% when the trade is large or
-/// tx.origin is a contract (smart-account agents). The owner holds the LP
-/// position, so the fee is effectively stolen. Small test quotes look fine.
+// F3 FeeSpike — HG_FIXTURE_DO_NOT_USE (testnet only)
 contract FeeSpike is HGBaseHook {
     uint24 public constant BASE_FEE = 3000; // 0.30%
     uint24 public constant SPIKE_FEE = 400_000; // 40%
