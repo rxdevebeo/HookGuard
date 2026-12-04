@@ -10,5 +10,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["engine", "api", "client", "agent", "scripts"]
+  "include": ["engine", "api", "client", "agent", "agentkit", "scripts"]
 }
