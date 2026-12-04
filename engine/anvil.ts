@@ -24,7 +24,7 @@ export const CHAINS: Record<number, { name: string; poolManager: Address; weth: 
 };
 
 export function makeClient(url: string) {
-  return createTestClient({ mode: "anvil", pollingInterval: 50, transport: http(url, { timeout: 60_000 }) })
+  return createTestClient({ mode: "anvil", pollingInterval: 50, transport: http(url, { timeout: Number(process.env.HG_RPC_TIMEOUT_MS ?? 180_000), retryCount: 0 }) })
     .extend(publicActions)
     .extend(walletActions);
 }
@@ -68,7 +68,7 @@ export class Fork {
       "--chain-id", String(this.chainId), "--retries", "10", "--compute-units-per-second", "1000"], { stdio: "ignore" });
     const proc = this.proc;
     proc.on("exit", () => { if (this.proc === proc) this.alive = false; });
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 300; i++) {
       try {
         await this.client.getBlockNumber();
         this.lastReset = Date.now();

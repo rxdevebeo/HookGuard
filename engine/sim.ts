@@ -184,6 +184,8 @@ export async function runSwap(
   try {
     await c.call({ account: from, to: router, data, value, gas: 15_000_000n });
   } catch (e: any) {
+    // a timeout or dead connection says nothing about the hook, do not turn it into a verdict
+    if (e?.walk?.((x: any) => x?.name === "TimeoutError" || x?.name === "HttpRequestError")) throw e;
     const raw = e?.cause?.data ?? e?.data ?? e?.cause?.cause?.data ?? findHex(e);
     run.revertReason = decodeRevert(raw);
     return run;
