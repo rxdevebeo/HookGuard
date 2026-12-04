@@ -35,8 +35,6 @@ const records: Record<string, string> = {
   [ENS_KEYS.endpoint]: endpoint,
   [ENS_KEYS.signer]: signer,
   [ENS_KEYS.context]: `Hook Guard: pre-swap safety checks for Uniswap v4 hooks. POST ${endpoint}/v1/check/swap, x402 exact on hedera:testnet, 0.01 USDC. Verdicts are signed by ${signer}. Manifest: ${endpoint}/.well-known/hookguard.json`,
-  url: endpoint,
-  description: "Pre-swap safety check for trading agents on Uniswap v4",
 };
 
 const v2 = parseAbi(["function setText(bytes name, string key, string value)"]);
