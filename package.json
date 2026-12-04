@@ -8,6 +8,7 @@
     "matrix": "tsx scripts/matrix.ts"
   },
   "dependencies": {
+    "@hashgraph/hedera-agent-kit": "^4.2.0",
     "@hiero-ledger/sdk": "^2.90.1",
     "@x402/core": "^2.33.0",
     "@x402/express": "^2.33.0",
@@ -15,7 +16,8 @@
     "@x402/hedera": "^2.33.0",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
-    "viem": "^2.58.10"
+    "viem": "^2.58.10",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
