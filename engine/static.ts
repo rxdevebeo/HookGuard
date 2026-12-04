@@ -21,6 +21,9 @@ export const FLAGS: [number, string][] = [
 export const DYNAMIC_FEE_FLAG = 0x800000;
 const EIP1967_IMPL = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
 const EIP1967_ADMIN = "0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103";
+const EIP1967_BEACON = "0xa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6cb3582b35133d50";
+// keccak256("org.zeppelinos.proxy.implementation"), used by old OpenZeppelin proxies
+const OZ_LEGACY_IMPL = "0x7050c9e0f4ca769c69bd3a8ef740bc37934f8e2c036e5a723fd8ee048ed3f8c3";
 
 export function decodeFlags(hook: Address): string[] {
   const bits = Number(BigInt(hook) & 0x3fffn);
@@ -29,13 +32,21 @@ export function decodeFlags(hook: Address): string[] {
 
 const ENV_OPS: Record<number, string> = {
   0x32: "ORIGIN",
+  0x33: "CALLER",
   0x41: "COINBASE",
   0x3a: "GASPRICE",
   0x40: "BLOCKHASH",
   0x42: "TIMESTAMP",
   0x43: "NUMBER",
+  0x44: "PREVRANDAO",
+  0x45: "GASLIMIT",
+  0x46: "CHAINID",
+  0x48: "BASEFEE",
+  0x3b: "EXTCODESIZE",
+  0x3f: "EXTCODEHASH",
   0x47: "SELFBALANCE",
   0x31: "BALANCE",
+  0x5a: "GAS",
 };
 
 export function scanOpcodes(code: Hex) {
@@ -84,20 +95,25 @@ export async function staticChecks(client: PublicClient, key: PoolKey) {
     findings.push({ id: "HG-S1", severity: "INFO", title: "Hook can move value via return deltas", evidence: { flags } });
   }
 
-  const [impl, admin] = await Promise.all([
+  const [impl, admin, beacon, legacy] = await Promise.all([
     client.getStorageAt({ address: hook, slot: EIP1967_IMPL }),
     client.getStorageAt({ address: hook, slot: EIP1967_ADMIN }),
+    client.getStorageAt({ address: hook, slot: EIP1967_BEACON }),
+    client.getStorageAt({ address: hook, slot: OZ_LEGACY_IMPL }),
   ]);
   const ops = scanOpcodes(code);
-  const isProxy = !!impl && BigInt(impl) !== 0n;
+  const set = (v?: string) => !!v && BigInt(v) !== 0n;
+  const isProxy = set(impl) || set(beacon) || set(legacy);
   if (isProxy || ops.delegatecall || ops.selfdestruct) {
     findings.push({
       id: "HG-S3",
       severity: "HIGH",
       title: "Hook code can change after this check",
       evidence: {
-        eip1967Implementation: isProxy ? "0x" + impl!.slice(26) : null,
-        eip1967Admin: admin && BigInt(admin) !== 0n ? "0x" + admin.slice(26) : null,
+        eip1967Implementation: set(impl) ? "0x" + impl!.slice(26) : null,
+        eip1967Beacon: set(beacon) ? "0x" + beacon!.slice(26) : null,
+        legacyProxyImplementation: set(legacy) ? "0x" + legacy!.slice(26) : null,
+        eip1967Admin: set(admin) ? "0x" + admin!.slice(26) : null,
         delegatecall: ops.delegatecall,
         selfdestruct: ops.selfdestruct,
       },

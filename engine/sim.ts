@@ -117,7 +117,9 @@ export async function dealToken(c: Client, token: Address, who: Address, amount:
 export async function freshAccount(c: Client): Promise<Address> {
   const a = privateKeyToAddress(generatePrivateKey());
   await c.impersonateAccount({ address: a });
-  await c.setBalance({ address: a, value: 10n ** 19n });
+  // vary the ETH balance so a hook cannot key on a fixed "probe account" balance
+  const jitter = BigInt(Math.floor(Math.random() * 9e15));
+  await c.setBalance({ address: a, value: 10n ** 19n + jitter });
   return a;
 }
 

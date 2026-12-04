@@ -43,6 +43,8 @@ export class Fork {
   client: Client;
   router?: Address;
   lastReset = 0;
+  alive = false;
+  starting?: Promise<void>;
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(public chainId: number, public port: number) {
@@ -50,25 +52,59 @@ export class Fork {
   }
 
   async start() {
+    if (this.starting) return this.starting;
+    this.starting = this.spawnAnvil().finally(() => { this.starting = undefined; });
+    return this.starting;
+  }
+
+  private async spawnAnvil() {
+    // an orphaned anvil from a previous run may still hold the port; reuse it instead of failing to bind
+    if (await this.ping()) {
+      this.lastReset = Date.now();
+      return;
+    }
     const bin = process.env.ANVIL_BIN ?? "anvil";
     this.proc = spawn(bin, ["--fork-url", CHAINS[this.chainId].rpc(), "--port", String(this.port), "--silent",
       "--chain-id", String(this.chainId), "--retries", "10", "--compute-units-per-second", "1000"], { stdio: "ignore" });
+    const proc = this.proc;
+    proc.on("exit", () => { if (this.proc === proc) this.alive = false; });
     for (let i = 0; i < 100; i++) {
       try {
         await this.client.getBlockNumber();
         this.lastReset = Date.now();
+        this.alive = true;
+        this.router = undefined;
         return;
       } catch {
         await new Promise((r) => setTimeout(r, 200));
       }
     }
+    proc.kill();
     throw new Error("anvil did not start");
   }
 
-  // keep the fork near the chain head so new pools are visible
+  private async ping() {
+    try {
+      await this.client.getBlockNumber();
+      this.alive = true;
+      return true;
+    } catch {
+      this.alive = false;
+      return false;
+    }
+  }
+
+  // keep the fork near the chain head so new pools are visible; restart anvil if it died
   async refresh(maxAgeMs = Number(process.env.HG_FORK_MAX_AGE_MS ?? 600_000)) {
+    if (!(await this.ping())) {
+      this.proc?.kill();
+      await this.start();
+      if (!this.alive) throw new Error("anvil is not responding");
+      return;
+    }
     if (Date.now() - this.lastReset < maxAgeMs && this.router) return;
     await this.client.request({ method: "anvil_reset" as any, params: [{ forking: { jsonRpcUrl: CHAINS[this.chainId].rpc() } }] as any });
+    await this.client.getBlockNumber();
     this.lastReset = Date.now();
     this.router = undefined;
   }
@@ -93,8 +129,8 @@ export async function getFork(chainId: number) {
   if (!f) {
     f = new Fork(chainId, nextPort++);
     forks.set(chainId, f);
-    await f.start();
   }
+  if (!f.alive) await f.start();
   return f;
 }
 
