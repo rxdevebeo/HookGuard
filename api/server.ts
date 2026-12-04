@@ -93,6 +93,35 @@ app.post("/v1/check/swap", async (req, res) => {
   }
 });
 
+// free demo path for the web page: only our Sepolia fixture pools, rate limited
+const fixtures = JSON.parse(readFileSync(path.join(ROOT, "contracts/deployments/11155111.json"), "utf8"));
+const fixturePools = Object.entries(fixtures)
+  .filter(([k, v]) => /^[CF]\d_/.test(k) && typeof v === "string" && v.includes(","))
+  .map(([name, v]) => {
+    const [hooks, fee, tickSpacing] = String(v).split(",");
+    return {
+      name,
+      poolKey: { currency0: fixtures.currency0, currency1: fixtures.currency1, fee: Number(fee), tickSpacing: Number(tickSpacing), hooks },
+      zeroForOne: fixtures.currency0.toLowerCase() === fixtures.HGA.toLowerCase(),
+    };
+  });
+let lastDemo = 0;
+
+app.get("/v1/fixtures", (_req, res) => res.json({ chainId: 11155111, tokens: { HGA: fixtures.HGA, HGB: fixtures.HGB }, pools: fixturePools }));
+
+app.post("/v1/demo/check", async (req, res) => {
+  const f = fixturePools.find((p) => p.name === req.body?.name);
+  if (!f) return res.status(400).json({ error: "unknown fixture pool" });
+  if (Date.now() - lastDemo < 10_000) return res.status(429).json({ error: "demo is rate limited, try again in a few seconds" });
+  lastDemo = Date.now();
+  try {
+    const out = await runCheck({ chainId: 11155111, poolKey: f.poolKey as any, zeroForOne: f.zeroForOne, amountIn: String(req.body?.amountIn ?? "1000000000000000000") });
+    res.json({ ...out, demo: "unpaid demo path; agents use POST /v1/check/swap with x402" });
+  } catch (e: any) {
+    res.status(500).json({ error: String(e?.message ?? e).slice(0, 500) });
+  }
+});
+
 app.get("/.well-known/hookguard.json", (_req, res) => {
   res.json({
     name: "Hook Guard",
