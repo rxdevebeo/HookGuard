@@ -26,9 +26,12 @@ export function makeClient(url: string) {
 }
 export type Client = ReturnType<typeof makeClient>;
 
+let artifact: { abi: any; bytecode: `0x${string}` } | null = null;
 export function routerArtifact() {
-  const j = JSON.parse(readFileSync(path.join(ROOT, "contracts/out/HGRouter.sol/HGRouter.json"), "utf8"));
-  return { abi: j.abi, bytecode: j.bytecode.object as `0x${string}` };
+  if (artifact) return artifact;
+  // exported from contracts/out so the API image does not need forge
+  const j = JSON.parse(readFileSync(path.join(ROOT, "engine/artifacts/HGRouter.json"), "utf8"));
+  return (artifact = { abi: j.abi, bytecode: j.bytecode as `0x${string}` });
 }
 
 export class Fork {
