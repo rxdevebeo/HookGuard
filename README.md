@@ -61,7 +61,14 @@ Foundry (`anvil`) must be on `PATH`. Keys are read from environment variables on
 
 ## Limits
 
-This is not an audit. `ALLOW` means the scenarios we ran passed on a fork at a given block. A hook that behaves differently after some time, or detects simulation, can still be missed.
+This is not an audit. `ALLOW` means the scenarios we ran passed on a fork at a given block. Known gaps:
+
+- The swap is replayed through our own prober router. A hook that checks the router's codehash or address can behave well for the prober and rug swaps that come through other routers.
+- The size probe only goes up to 10x the requested amount. A hook that turns hostile at a larger size, or only for certain callers (contract wallets, allowlists), can pass.
+- Only this swap and one sell-back are simulated. Damage on a later swap, on removing liquidity, or after the owner flips a setting or upgrades the hook is out of scope. Upgradeable hooks are flagged by static checks, but a plain storage switch set by the owner is not.
+- Tokens with transfer fees or rebasing balances can skew the measured amounts.
+- A verdict is tied to the fork block it ran on. The signature covers the pool, direction, amount, hook data, block and an expiry (10 minutes by default), but the pool can change before the swap lands. Use the returned `minAmountOut`.
+- The free demo endpoint is rate limited per server, not per client.
 
 ## Built with AI assistance
 
