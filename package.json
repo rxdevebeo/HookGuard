@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "check": "tsx engine/cli.ts"
+    "check": "tsx engine/cli.ts",
+    "matrix": "tsx scripts/matrix.ts"
   },
   "dependencies": {
     "dotenv": "^18.0.10",

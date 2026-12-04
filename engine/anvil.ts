@@ -20,7 +20,7 @@ export const CHAINS: Record<number, { name: string; poolManager: Address; rpc: (
 };
 
 export function makeClient(url: string) {
-  return createTestClient({ mode: "anvil", transport: http(url, { timeout: 60_000 }) })
+  return createTestClient({ mode: "anvil", pollingInterval: 50, transport: http(url, { timeout: 60_000 }) })
     .extend(publicActions)
     .extend(walletActions);
 }
@@ -59,7 +59,7 @@ export class Fork {
   }
 
   // keep the fork near the chain head so new pools are visible
-  async refresh(maxAgeMs = 120_000) {
+  async refresh(maxAgeMs = Number(process.env.HG_FORK_MAX_AGE_MS ?? 600_000)) {
     if (Date.now() - this.lastReset < maxAgeMs && this.router) return;
     await this.client.request({ method: "anvil_reset" as any, params: [{ forking: { jsonRpcUrl: CHAINS[this.chainId].rpc() } }] as any });
     this.lastReset = Date.now();

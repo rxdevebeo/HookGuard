@@ -66,6 +66,18 @@ export function decodeRevert(data?: Hex): string {
   }
 }
 
+// viem's waitForTransactionReceipt watches block numbers, which go backwards after evm_revert
+export async function receipt(c: Client, hash: Hex) {
+  for (let i = 0; i < 200; i++) {
+    try {
+      return await c.getTransactionReceipt({ hash });
+    } catch {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  }
+  throw new Error(`no receipt for ${hash}`);
+}
+
 const balanceSlotCache = new Map<string, { slot: bigint; vyper: boolean }>();
 
 async function balanceOf(c: Client, token: Address, who: Address) {
@@ -118,7 +130,7 @@ export async function ensureRouter(fork: Fork) {
     account: deployer, chain: null,
     data: encodeDeployData({ abi, bytecode, args: [CHAINS[fork.chainId].poolManager] }),
   });
-  const r = await c.waitForTransactionReceipt({ hash });
+  const r = await receipt(c, hash);
   fork.router = r.contractAddress!;
   return fork.router;
 }
@@ -158,7 +170,7 @@ export async function runSwap(
   }
   if (cin !== zeroAddress) {
     const h = await c.writeContract({ account: from, chain: null, address: cin, abi: erc20, functionName: "approve", args: [router, amountIn] });
-    await c.waitForTransactionReceipt({ hash: h });
+    await receipt(c, h);
   }
 
   const { abi } = routerArtifact();
@@ -178,7 +190,7 @@ export async function runSwap(
   const inBefore = await balanceOf(c, cin, from);
   const outBefore = await balanceOf(c, cout, from);
   const hash = await c.sendTransaction({ account: from, chain: null, to: router, data, value, gas: 15_000_000n });
-  const r = await c.waitForTransactionReceipt({ hash });
+  const r = await receipt(c, hash);
   run.txHash = hash;
   run.gasUsed = r.gasUsed;
   if (r.status !== "success") {
@@ -233,7 +245,7 @@ export async function transferOut(c: Client, token: Address, from: Address, to: 
   const hash = token === zeroAddress
     ? await c.sendTransaction({ account: from, chain: null, to, value: amount })
     : await c.writeContract({ account: from, chain: null, address: token, abi: erc20, functionName: "transfer", args: [to, amount] });
-  const r = await c.waitForTransactionReceipt({ hash });
+  const r = await receipt(c, hash);
   return r.status === "success";
 }
 
