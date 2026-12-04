@@ -31,7 +31,8 @@ export function hookGuardPlugin(cfg: HookGuardPluginConfig): Plugin {
     name: "Hook Guard: check a Uniswap v4 swap",
     description:
       "Before swapping on a Uniswap v4 pool, simulate the exact swap on a fork and get a signed ALLOW/WARN/BLOCK verdict. " +
-      "Pays a small x402 fee in testnet USDC on Hedera. Never swap when the verdict is BLOCK.",
+      "Pays a small x402 fee in testnet USDC on Hedera. Never swap when the verdict is BLOCK, when it is WARN without review, " +
+      "or when the verdict signature is not verified.",
     parameters: checkParams,
     execute: async (_client, _context, params) => {
       const p = checkParams.parse(params);

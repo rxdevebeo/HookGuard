@@ -45,6 +45,7 @@ async function guard(poolKey: PoolKey, zeroForOne: boolean, amountIn: string) {
   for (const f of r.raw.findings ?? []) if (f.severity !== "INFO") say(`  ${f.id} ${f.severity}: ${f.title}`);
   if (r.raw.payment?.transaction) say(`  payment: https://hashscan.io/testnet/transaction/${r.raw.payment.transaction}`);
   if (r.raw.hcs?.sequence) say(`  verdict log: HCS ${r.raw.hcs.topicId} #${r.raw.hcs.sequence}`);
+  if (!r.raw.signatureOk) return { ...r.raw, verdict: "UNVERIFIED" };
   return r.raw;
 }
 
@@ -82,8 +83,7 @@ async function uniswapRun() {
   const hops = v4Hops(q.quote.route);
   for (const hop of hops) {
     const v = await guard(hop.poolKey, hop.zeroForOne, hop.amountIn);
-    if (v.verdict === "BLOCK") return say("a pool on the route is BLOCKed: aborting the whole swap.");
-    if (v.verdict === "WARN") return say("a pool on the route needs review (WARN): not swapping automatically.");
+    if (v.verdict !== "ALLOW") return say(`verdict ${v.verdict}: not swapping. No funds at risk.`);
   }
   if (!execute) return say("dry run: would send the Uniswap swap now");
   const tx = q.swapTransaction!;

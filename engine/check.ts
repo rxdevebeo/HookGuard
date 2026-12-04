@@ -95,9 +95,11 @@ export async function checkOn(fork: Fork, req: CheckRequest) {
 
   const snapId = await c.snapshot();
   let main: SwapRun;
+  let swapper: Address | undefined;
   let sell: { ok: boolean; reason?: string; received?: bigint; lossBps?: number } | null = null;
   try {
     const agent = req.agentAddress ?? (await freshAccount(c));
+    swapper = agent;
     if (req.agentAddress) {
       await c.impersonateAccount({ address: agent });
       await c.setBalance({ address: agent, value: 10n ** 19n });
@@ -221,6 +223,8 @@ export async function checkOn(fork: Fork, req: CheckRequest) {
       poolKey: key,
       zeroForOne: req.zeroForOne,
       amountIn: amountIn.toString(),
+      hookData: req.hookData ?? "0x",
+      swapper: swapper ?? null,
       received: main.received.toString(),
       referenceOut: ref?.out.toString() ?? null,
       referenceSource: ref?.source ?? null,

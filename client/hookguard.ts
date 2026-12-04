@@ -23,9 +23,13 @@ export async function resolveService(ensName = process.env.HOOKGUARD_ENS_NAME ??
     pc.getEnsText({ name, key: ENS_KEYS.endpoint }).catch(() => null),
     pc.getEnsText({ name, key: ENS_KEYS.signer }).catch(() => null),
   ]);
-  if (endpoint) return { endpoint: endpoint.replace(/\/$/, ""), signer: (signer as Address) ?? undefined, source: "ens", ensName };
+  if (endpoint) {
+    return { endpoint: endpoint.replace(/\/$/, ""), signer: (signer as Address) || (process.env.HOOKGUARD_SIGNER as Address | undefined), source: "ens", ensName };
+  }
   // ENS records not published yet: allow an explicit override so local dev works
-  if (process.env.HOOKGUARD_URL) return { endpoint: process.env.HOOKGUARD_URL.replace(/\/$/, ""), source: "env", ensName };
+  if (process.env.HOOKGUARD_URL) {
+    return { endpoint: process.env.HOOKGUARD_URL.replace(/\/$/, ""), signer: process.env.HOOKGUARD_SIGNER as Address | undefined, source: "env", ensName };
+  }
   throw new Error(`${ensName} has no ${ENS_KEYS.endpoint} text record`);
 }
 
@@ -47,8 +51,27 @@ export async function checkSwap(svc: ServiceInfo, pay: typeof fetch, req: CheckR
   const hdr = res.headers.get("PAYMENT-RESPONSE") ?? res.headers.get("X-PAYMENT-RESPONSE");
   const payment = hdr ? decodePaymentResponseHeader(hdr) : null;
 
-  const { attestation, hcs, ...payload } = body;
-  const recovered = await verifyAttestation(payload, attestation);
-  const signatureOk = !!recovered && (!svc.signer || recovered.toLowerCase() === svc.signer.toLowerCase());
-  return { verdict: body, payment, signatureOk, recovered };
+  const { attestation, hcs, demo, ...payload } = body;
+  const recovered = attestation ? await verifyAttestation(payload, attestation).catch(() => null) : null;
+  // without a pinned signer (ENS record or HOOKGUARD_SIGNER) any key would pass, so the signature does not count
+  const signerOk = !!recovered && !!svc.signer && recovered.toLowerCase() === svc.signer.toLowerCase();
+  const requestOk = matchesRequest(payload, req);
+  const fresh = typeof payload.validUntil === "number" && payload.validUntil >= Math.floor(Date.now() / 1000);
+  return { verdict: body, payment, signatureOk: signerOk && requestOk && fresh, signerOk, requestOk, fresh, recovered };
+}
+
+const eq = (a: unknown, b: unknown) => String(a ?? "").toLowerCase() === String(b ?? "").toLowerCase();
+
+// the signed payload must describe the swap we asked about, not another pool, amount or direction
+export function matchesRequest(payload: any, req: CheckRequest) {
+  const s = payload?.sim;
+  if (!s?.poolKey) return false;
+  const k = req.poolKey;
+  let amount: string;
+  try { amount = BigInt(req.amountIn).toString(); } catch { return false; }
+  return s.chainId === req.chainId && s.zeroForOne === req.zeroForOne && String(s.amountIn) === amount
+    && eq(s.poolKey.currency0, k.currency0) && eq(s.poolKey.currency1, k.currency1) && eq(s.poolKey.hooks, k.hooks)
+    && Number(s.poolKey.fee) === k.fee && Number(s.poolKey.tickSpacing) === k.tickSpacing
+    && eq(s.hookData ?? "0x", req.hookData ?? "0x")
+    && (!req.agentAddress || eq(s.swapper, req.agentAddress));
 }
