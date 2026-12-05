@@ -2,9 +2,9 @@
 
 Pre-swap safety check for trading agents on Uniswap v4.
 
-An agent sends the swap it is about to make (pool key, direction, amount). Hook Guard replays it on a fork, measures what the pool's hook actually did to the money, tries to sell the output back from a fresh address, and returns `ALLOW`, `WARN` or `BLOCK` with evidence. Checks are paid per call over x402 on Hedera.
+Live service: [hookguard-bmqu.onrender.com](https://hookguard-bmqu.onrender.com)
 
-Work in progress for ETHGlobal Agentic Markets.
+An agent sends the swap it is about to make (pool key, direction, amount). Hook Guard replays it on a fork, measures what the pool's hook actually did to the money, tries to sell the output back from a fresh address, and returns `ALLOW`, `WARN` or `BLOCK` with evidence. Checks are paid per call over x402 on Hedera.
 
 ## How a check works
 
@@ -18,8 +18,19 @@ Work in progress for ETHGlobal Agentic Markets.
 ## Payments and identity
 
 - `POST /v1/check/swap` answers `402` with x402 payment requirements: 0.01 testnet USDC on `hedera:testnet`, settled through the public x402.org facilitator.
-- Each verdict carries an EIP-191 signature over a canonical JSON hash. The signing key is meant to be published in a text record of `hookguard.eth`, and the client resolves the service endpoint from the name as well.
-- Verdict log topic: [0.0.11727563](https://hashscan.io/testnet/topic/0.0.11727563) (Hedera testnet).
+- Agents find the service through [`hookguard.eth`](https://app.ens.domains/hookguard.eth) on mainnet. Three text records:
+  - `agent-endpoint[web]` — `https://hookguard-bmqu.onrender.com`
+  - `hookguard:signer` — `0xFD37ab0f532c5b128A9369B186DDdC66156C25ee`
+  - `agent-context` — what the API does, how to call it, and how to pay
+- The client resolves those records and rejects any verdict that is not signed by `hookguard:signer`. `HOOKGUARD_URL` and `HOOKGUARD_SIGNER` are only overrides for local use.
+- Each verdict carries an EIP-191 signature over a canonical JSON hash.
+
+## Proof
+
+- Live API: [hookguard-bmqu.onrender.com](https://hookguard-bmqu.onrender.com)
+- Verdict log (Hedera testnet): topic [0.0.11727563](https://hashscan.io/testnet/topic/0.0.11727563)
+- Sepolia test pools, hooks and router: [`contracts/deployments/11155111.json`](contracts/deployments/11155111.json)
+- Sample paid check: `F1_NoOpRug` on Sepolia returned `BLOCK`, the signature verified against `hookguard.eth`, payment `0.0.9185802@1796498689.272730181`, HCS sequence 13.
 
 ## Layout
 
@@ -56,6 +67,8 @@ npm install
 cd contracts && forge build && cd ..
 npx tsx api/server.ts
 ```
+
+To call the live service (`npx tsx scripts/pay-check.ts F1_NoOpRug`) you only need a Hedera agent account with testnet USDC; the client resolves `hookguard.eth` and verifies the signature itself.
 
 Foundry (`anvil`) must be on `PATH`. Keys are read from environment variables only: `ALCHEMY_API_KEY`, `UNISWAP_API_KEY`, `HOOKGUARD_ATTEST_PRIVATE_KEY`, `HEDERA_*`.
 

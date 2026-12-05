@@ -26,7 +26,7 @@ export async function resolveService(ensName = process.env.HOOKGUARD_ENS_NAME ??
   if (endpoint) {
     return { endpoint: endpoint.replace(/\/$/, ""), signer: (signer as Address) || (process.env.HOOKGUARD_SIGNER as Address | undefined), source: "ens", ensName };
   }
-  // ENS records not published yet: allow an explicit override so local dev works
+  // local override; production clients resolve hookguard.eth
   if (process.env.HOOKGUARD_URL) {
     return { endpoint: process.env.HOOKGUARD_URL.replace(/\/$/, ""), signer: process.env.HOOKGUARD_SIGNER as Address | undefined, source: "env", ensName };
   }
